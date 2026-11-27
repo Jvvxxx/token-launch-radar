@@ -20,6 +20,10 @@
 //   breadth    = 1 + 0.015 x min(chains - 1, 4)
 //   implied    = max(1, round(tvl_usd x catMultiple x growthMult x maturity x breadth))
 //
+// methodology() audits the model from the same snapshot: the global median, how many live-token
+// protocols measured it, and one row per category with the multiple the board applied and the
+// count of live comparables behind it. The dashboard prints that table in its Methodology panel.
+//
 // TVL is the size of the business, the category multiple is what the market already pays for a
 // dollar of TVL in that kind of business, growth is momentum, maturity is how long the protocol
 // has run with no token (a longer wait is more pent-up launch value, and a very young protocol is
@@ -143,6 +147,30 @@ export interface RadarRow {
   watchlist: boolean;
 }
 
+/** One category's measured multiple: the multiple the board actually applies to it, how many
+ *  live-token protocols in the snapshot measured it, and whether that count was enough to measure
+ *  it at all. A category with too few live comparables falls back to the global median. */
+export interface MethodologyCategory {
+  category: string;
+  multiple: number;
+  live_count: number;
+  measured: boolean;
+}
+
+/** The model's own audit trail, measured from the snapshot: the global median multiple, how many
+ *  live-token protocols measured it, the clamp bounds, and one row per category in the snapshot.
+ *  The dashboard's Methodology panel prints this table whole, so anyone can see what the model
+ *  actually used instead of taking the formula on trust. */
+export interface Methodology {
+  global_multiple: number;
+  global_live_count: number;
+  multiple_floor: number;
+  multiple_cap: number;
+  min_live_for_category: number;
+  shrink_prior: number;
+  categories: MethodologyCategory[];
+}
+
 /** A live-token protocol: it already trades, so the board shows the market's own value, not a model's. */
 export interface LiveRow {
   slug: string;
@@ -154,13 +182,15 @@ export interface LiveRow {
   change_7d: number | null;
 }
 
-/** Everything the dashboard needs: the board, the live set, and the model it runs. */
+/** Everything the dashboard needs: the board, the live set, the model it runs, and the
+ *  methodology table that shows what the model measured from the snapshot. */
 export interface RadarData {
   as_of: string;
   source: string;
   floor_usd: number;
   model: ModelConstants;
   model_version: string;
+  methodology: Methodology;
   global_multiple: number;
   watchlist_size: number;
   board_size: number;
@@ -243,6 +273,52 @@ export function multipleFor(
   multiples: { global: number; byCategory: Map<string, number> },
 ): number {
   return multiples.byCategory.get(category ?? 'Other') ?? multiples.global;
+}
+
+/**
+ * The methodology table: one row per category in the snapshot, with the multiple the board
+ * actually applies to it and the count of live-token protocols that measured it. The multiples
+ * come from categoryMultiples, the single place the model measures them, so the table can never
+ * drift from the board: a category the model measured shows its shrunk multiple and its count,
+ * a category with fewer than `min_live_for_category` live comparables shows the global median
+ * and says so. Rows are strongest multiple first, ties broken by category name, so the table is
+ * the same on every run.
+ */
+export function methodology(snapshot: Snapshot, model: ModelConstants = MODEL): Methodology {
+  const multiples = categoryMultiples(snapshot, model);
+  const live = snapshot.protocols.filter(
+    (p) => p.mcap_usd !== null && p.mcap_usd > 0 && p.tvl_usd > 0,
+  );
+  const counts = new Map<string, number>();
+  for (const p of live) {
+    const key = p.category ?? 'Other';
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const categories = new Set(snapshot.protocols.map((p) => p.category ?? 'Other'));
+  const rows: MethodologyCategory[] = [...categories].map((category) => {
+    const liveCount = counts.get(category) ?? 0;
+    const measured = liveCount >= model.min_live_for_category;
+    return {
+      category,
+      multiple: round4(multipleFor(category, multiples)),
+      live_count: liveCount,
+      measured,
+    };
+  });
+  rows.sort(
+    (a, b) =>
+      b.multiple - a.multiple ||
+      (a.category < b.category ? -1 : a.category > b.category ? 1 : 0),
+  );
+  return {
+    global_multiple: round4(multiples.global),
+    global_live_count: live.length,
+    multiple_floor: model.multiple_floor,
+    multiple_cap: model.multiple_cap,
+    min_live_for_category: model.min_live_for_category,
+    shrink_prior: model.shrink_prior,
+    categories: rows,
+  };
 }
 
 /** The multipliers and the implied value one protocol gets under `model`. */
@@ -559,6 +635,7 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     floor_usd: snapshot.floor_usd,
     model,
     model_version: MODEL_VERSION,
+    methodology: methodology(snapshot, model),
     global_multiple: round4(multiples.global),
     watchlist_size: snapshot.watchlist.length,
     board_size: board.length,

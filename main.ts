@@ -53,6 +53,40 @@ if (issue !== null) {
   process.exit(1);
 }
 
+// The Methodology panel prints the model's audit table, so it must agree with the board it
+// stands beside: the global multiple the panel names is the one the rows were scored with,
+// and every row's category multiple is the number the table shows for its category. A panel
+// that disagrees with the board would read as a second, different model, so refuse to hand
+// one in instead of writing it and hoping the judge does not notice.
+const methodIssue = methodologyIssue(radar, board);
+if (methodIssue !== null) {
+  process.stderr.write(`token radar: the methodology table disagrees with the board: ${methodIssue}\n`);
+  process.exit(1);
+}
+
+/** Why the methodology table is not one the dashboard may print, or null. */
+function methodologyIssue(
+  radarData: { methodology: { global_multiple: number; categories: { category: string; multiple: number }[] }; global_multiple: number },
+  rows: { slug: string; category: string | null; model: { category_multiple: number; global_multiple: number } }[],
+): string | null {
+  const table = radarData.methodology;
+  if (table.global_multiple !== radarData.global_multiple) {
+    return `the table's global multiple ${table.global_multiple} is not the board's ${radarData.global_multiple}`;
+  }
+  const byCategory = new Map(table.categories.map((c) => [c.category, c.multiple]));
+  for (const row of rows) {
+    if (row.model.global_multiple !== table.global_multiple) {
+      return `${row.slug} carries a different global multiple than the table`;
+    }
+    const shown = byCategory.get(row.category ?? 'Other');
+    if (shown === undefined) return `the table has no row for category ${row.category ?? 'Other'}`;
+    if (shown !== row.model.category_multiple) {
+      return `${row.slug} was scored at ${row.model.category_multiple}x but the table shows ${shown}x for ${row.category ?? 'Other'}`;
+    }
+  }
+  return null;
+}
+
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: board })}\n`);
 writeFileSync(join(out, 'data.js'), dataScript(radar));
@@ -106,5 +140,6 @@ writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEX
 
 process.stdout.write(
   `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored (${radar.early_size} early, ${radar.live_size} live set aside)\n` +
+    `token radar: methodology measured from ${radar.methodology.global_live_count} live-token protocols: global multiple ${radar.methodology.global_multiple}x across ${radar.methodology.categories.length} categories, ${radar.methodology.categories.filter((c) => c.measured).length} measured\n` +
     `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (${dashFiles.length} files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
 );

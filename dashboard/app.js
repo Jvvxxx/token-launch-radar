@@ -185,6 +185,43 @@
     });
   }
 
+  // A CSV of the board the filters show, built in the browser: the file is the filtered rows,
+  // strongest first, with the raw numbers board.json carries, so a spreadsheet and the page
+  // agree on every value. No network: the Blob is made here and the download is a local
+  // object URL that is revoked a second after the click.
+  function csvCell(value) {
+    var s = value === null || value === undefined ? '' : String(value);
+    if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+    return s;
+  }
+  function boardCsv() {
+    var lines = [['rank', 'slug', 'name', 'category', 'implied_value_usd', 'tvl_usd', 'change_7d_pct']];
+    sortedRows(rows()).forEach(function (r) {
+      lines.push([
+        r.rank,
+        r.slug,
+        r.name,
+        r.category || '',
+        r.implied_value_usd,
+        r.tvl_usd,
+        r.change_7d === null || r.change_7d === undefined ? '' : r.change_7d
+      ]);
+    });
+    return lines.map(function (cells) { return cells.map(csvCell).join(','); }).join('\r\n') + '\r\n';
+  }
+  function downloadCsv() {
+    if (rows().length === 0) return;
+    var blob = new Blob([boardCsv()], { type: 'text/csv;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement('a');
+    link.href = url;
+    link.download = 'token-radar-board.csv';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
   function header() {
     return el('header', { class: 'top' },
       el('div', { class: 'brand' }, el('span', { class: 'mark' }), el('span', { class: 'mark teal' }), el('span', { class: 'brand-name', text: 'Token Radar' })),
@@ -260,7 +297,10 @@
       el('div', { class: 'field' }, el('label', { for: 'chain', text: 'Chain' }), chainSelect),
       el('div', { class: 'field' }, el('label', { for: 'scope', text: 'Scope' }), scopeSelect),
       el('div', { class: 'field' }, el('span', { class: 'sub', text: 'Token status' }), el('div', { class: 'tabs' }, pre, live)),
-      el('span', { class: 'count', text: state.tab === 'pre-token' ? rows().length + ' rows shown' : DATA.live.length + ' live-token protocols' })
+      el('div', { class: 'controls-right' },
+        el('span', { class: 'count', text: state.tab === 'pre-token' ? rows().length + ' rows shown' : DATA.live.length + ' live-token protocols' }),
+        state.tab === 'pre-token' ? el('button', { class: 'button csv', type: 'button', text: 'Download CSV', disabled: rows().length === 0 ? 'disabled' : null, title: 'Download the filtered board as a CSV file', onclick: downloadCsv }) : null
+      )
     );
   }
 
@@ -364,6 +404,43 @@
     );
   }
 
+  // The Methodology panel: the model's audit table, printed whole. The global median and the
+  // per-category multiples are the numbers the model measured from this snapshot, carried in
+  // data.js by main.ts, not typed into the page. A category the model measured shows its own
+  // multiple and how many live protocols measured it; a category with too few comparables
+  // shows the global median and says so, so the table explains every row's multiple.
+  function methodologyPanel() {
+    var m = DATA.methodology;
+    if (!m) return null;
+    var measured = m.categories.filter(function (c) { return c.measured; }).length;
+    var tbody = el('tbody');
+    m.categories.forEach(function (c) {
+      tbody.appendChild(el('tr', null,
+        el('td', null, el('b', { text: c.category })),
+        el('td', { class: 'num', text: String(c.live_count) }),
+        el('td', { class: 'num', text: c.multiple.toFixed(4) + 'x' }),
+        el('td', null, el('span', { class: c.measured ? 'status' : 'status fallback', text: c.measured ? 'Measured' : 'Global median' }))
+      ));
+    });
+    return el('section', { class: 'panel method' },
+      el('h2', { text: 'Methodology, measured from this snapshot' }),
+      el('p', { class: 'sub', text: 'The market pays a different price for a dollar of TVL in each kind of protocol, so the model measures that price from the snapshot instead of typing it in. The global median across ' + m.global_live_count + ' live-token protocols is ' + m.global_multiple + 'x TVL. ' + measured + ' of ' + m.categories.length + ' categories have at least ' + m.min_live_for_category + ' live comparables and are measured on their own; the rest use the global median.' }),
+      el('div', { class: 'table-wrap' },
+        el('table', { class: 'method-table' },
+          el('caption', { class: 'sub', text: 'Category multiples, strongest first. Each multiple is the median market-cap-to-TVL ratio of that category\u2019s live-token protocols, shrunk toward the global median with a prior of ' + m.shrink_prior + ' and clamped to ' + m.multiple_floor + ' to ' + m.multiple_cap + '.' }),
+          el('thead', null, el('tr', null,
+            el('th', { scope: 'col', text: 'Category' }),
+            el('th', { scope: 'col', text: 'Live comparables' }),
+            el('th', { scope: 'col', text: 'Multiple' }),
+            el('th', { scope: 'col', text: 'Source' })
+          )),
+          tbody
+        )
+      ),
+      el('p', { class: 'sub', text: 'Why a multiple is what it is: a category with many live protocols is priced by its own median, shrunk toward the global median so one outlier cannot set it; a category with few live protocols is priced by the global median outright. No protocol name enters the calculation anywhere.' })
+    );
+  }
+
   var dialog = el('dialog', { class: 'detail', id: 'detail', 'aria-labelledby': 'detail-title' });
   dialog.addEventListener('close', function () { state.selected = null; writeHash(); });
 
@@ -421,6 +498,10 @@
     shell.appendChild(controls());
     shell.appendChild(state.tab === 'pre-token' ? boardTable() : liveTable());
     if (state.tab === 'pre-token') shell.appendChild(modelPanel());
+    if (state.tab === 'pre-token') {
+      var method = methodologyPanel();
+      if (method) shell.appendChild(method);
+    }
     app.appendChild(shell);
     app.setAttribute('aria-busy', 'false');
     if (!dialog.isConnected) app.appendChild(dialog);

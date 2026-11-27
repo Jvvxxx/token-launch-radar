@@ -118,6 +118,32 @@ tbody tr[data-selected="true"] { background: #f3e8d8; }
 
 .model { margin-top: var(--step-4); padding: var(--step-5); display: grid; gap: var(--step-3); }
 .formula { font-family: var(--font-num); font-size: 13px; line-height: 1.7; color: var(--muted); overflow-wrap: anywhere; }
+
+/* Methodology panel: the model's audit table. The table is the panel's body: one row per
+   category, strongest multiple first, with a teal mark where the category was measured on its
+   own and a plain mark where it falls back to the global median. */
+.method { margin-top: var(--step-4); padding: var(--step-5); display: grid; gap: var(--step-3); }
+.method-table { font-size: 13px; }
+.method-table th, .method-table td { padding: 6px var(--step-3); }
+.method-table td:first-child { font-weight: 500; }
+.method-table caption { text-align: left; padding: 0 0 var(--step-2); }
+.method-table tbody tr { cursor: default; }
+.method-table tbody tr:hover { background: transparent; }
+.status.fallback { color: var(--muted); }
+.status.fallback::before { background: var(--border); }
+
+/* Download CSV: a quiet secondary button beside the row count it exports, in a right-aligned
+   group so the count and the export stay together at the end of the controls row. */
+.controls-right { display: flex; align-items: center; gap: var(--step-3); margin-left: auto; }
+.button.csv { color: var(--accent); border-color: #e5d3b3; background: var(--surface); }
+.button.csv:hover { background: #f3e8d8; }
+.button.csv:disabled { color: var(--muted); border-color: var(--border); cursor: default; background: var(--surface); }
+
+/* Static shell: the no-JavaScript note and the page footer live in index.html, outside the
+   board the script renders, and read in the same voice as the rest of the page. */
+.noscript-note { margin: var(--step-4) auto 0; max-width: 1320px; padding: var(--step-4) var(--step-6); color: var(--muted); }
+.page-foot { max-width: 1320px; margin: var(--step-6) auto 0; padding: var(--step-4) var(--step-6) 0; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }
+.page-foot p { max-width: 72ch; }
 .empty { padding: var(--step-7) var(--step-5); text-align: center; display: grid; gap: var(--step-3); justify-items: center; }
 .empty p { color: var(--muted); }
 .button { min-height: 36px; padding: 0 var(--step-4); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); }
